@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/container-registry/harbor-satellite/internal/crypto"
-	"github.com/container-registry/harbor-satellite/internal/groundcontrol/auth"
 	auditlog "github.com/container-registry/harbor-satellite/internal/groundcontrol/logger"
 	"github.com/container-registry/harbor-satellite/internal/groundcontrol/spiffe"
 	"github.com/google/uuid"
@@ -95,20 +94,20 @@ func (s *Server) AuthMiddleware(next http.Handler) http.Handler {
 			}
 		}
 
-		// Try Basic auth if Bearer didn't work
+		// Try Basic auth if Bearer didn't work. This runs the same policy as
+		// the login endpoint: the credentials here are the same ones /login
+		// takes, so skipping the lockout would let an attacker guess passwords
+		// against any account through any API endpoint, uncounted and unlogged.
 		if !authenticated {
 			if username, password, ok := extractBasicAuth(r); ok {
-				dbUser, err := s.dbQueries.GetUserByUsername(r.Context(), username)
-				if err == nil {
-					valid := auth.VerifyPassword(password, dbUser.PasswordHash)
-					if valid {
-						user = AuthUser{
-							ID:       dbUser.ID,
-							Username: dbUser.Username,
-							Role:     dbUser.Role,
-						}
-						authenticated = true
+				dbUser, result := s.authenticateUserPassword(r, username, password)
+				if result == passwordAuthOK {
+					user = AuthUser{
+						ID:       dbUser.ID,
+						Username: dbUser.Username,
+						Role:     dbUser.Role,
 					}
+					authenticated = true
 				}
 			}
 		}

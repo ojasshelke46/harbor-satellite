@@ -48,6 +48,15 @@ func (s *Server) routeSecurityMiddleware(next http.Handler) http.Handler {
 				handler = s.RequireRole(roleSystemAdmin, handler.ServeHTTP)
 			}
 			handler = s.AuthMiddleware(handler)
+
+			// Password guesses can be aimed at any API endpoint, so the limiter
+			// that fronts /login has to cover them too. It is applied only to
+			// requests actually carrying Basic credentials: the limit is sized
+			// for login traffic and would otherwise throttle ordinary
+			// session-token API use, including several operators behind one NAT.
+			if _, _, ok := extractBasicAuth(r); ok {
+				handler = middleware.RateLimitMiddleware(s.rateLimiter)(handler)
+			}
 		}
 
 		handler.ServeHTTP(w, r)
